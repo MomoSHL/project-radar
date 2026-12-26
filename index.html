@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="de" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Project Radar — Portfolio-Sicherheits- &amp; Risiko-Übersicht</title>
+  <meta name="description" content="Clientseitiges GitHub-Pages-Cockpit für Risiken, Sicherheitslücken, To-dos und empfohlene Änderungen über private und öffentliche Repositories." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231464a0'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23ffffff' stroke-width='2' stroke-opacity='0.5'/%3E%3Ccircle cx='16' cy='16' r='4.5' fill='none' stroke='%23ffffff' stroke-width='2'/%3E%3Cline x1='16' y1='16' x2='23' y2='9' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='16' r='1.8' fill='%23ffffff'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Connect Gate (shown until data is loaded) -->
+    <section id="connect-view" class="connect-screen" aria-label="Datenquelle verbinden">
+      <div class="connect-topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="9" opacity="0.45"></circle>
+              <circle cx="12" cy="12" r="4.5"></circle>
+              <line x1="12" y1="12" x2="18.2" y2="5.8" stroke-linecap="round"></line>
+            </svg>
+          </span>
+          <span class="brand-text">Project Radar</span>
+        </div>
+        <button id="connect-theme-toggle" type="button" class="icon-btn" aria-label="Farbschema wechseln" title="Hell/Dunkel wechseln">
+          <span class="theme-icon" aria-hidden="true"></span>
+        </button>
+      </div>
+
+      <div class="connect-layout">
+        <div class="connect-intro">
+          <h1>Alle Projekte im Blick — ohne private Daten zu veröffentlichen.</h1>
+          <p class="lead">
+            Diese GitHub-Pages-App enthält ausschließlich die Oberfläche. Deine echten Projekt-Audits,
+            Sicherheitslücken, Risiken und To-dos bleiben in deinem privaten Repository und werden erst
+            direkt in diesem Browser über einen Read-Only GitHub Token geladen.
+          </p>
+          <ul class="trust-list">
+            <li>
+              <span class="trust-num">01</span>
+              <div>
+                <strong>Zero-Leak-Architektur</strong>
+                <span>Keine Projektnamen, Befunde oder internen Pfade liegen im öffentlichen Pages-Repo.</span>
+              </div>
+            </li>
+            <li>
+              <span class="trust-num">02</span>
+              <div>
+                <strong>Clientseitiger Abruf</strong>
+                <span>Der Token wird ausschließlich für direkte Anfragen an <code>api.github.com</code> genutzt.</span>
+              </div>
+            </li>
+            <li>
+              <span class="trust-num">03</span>
+              <div>
+                <strong>Live-Neuberechnung &amp; Export</strong>
+                <span>Status-Änderungen passen alle Health-Scores sofort an und lassen sich als JSON/Markdown exportieren.</span>
+              </div>
+            </li>
+          </ul>
+          <div class="connect-alt-actions">
+            <button id="btn-demo-mode" type="button" class="btn btn-secondary">
+              Demo-Modus starten (fiktive Daten)
+            </button>
+            <label for="file-json-input" class="btn btn-ghost file-btn">
+              Lokale JSON-Datei laden
+            </label>
+            <input id="file-json-input" type="file" accept="application/json,.json" hidden />
+          </div>
+          <div id="connect-dropzone" class="dropzone" tabindex="0" role="button" aria-label="radar-data.json hier ablegen">
+            Oder <code>radar-data.json</code> direkt hierher ziehen
+          </div>
+        </div>
+
+        <div class="connect-card">
+          <h2>Mit privatem Repository verbinden</h2>
+          <p class="muted small">
+            Tipp: Lesezeichen mit <code>#repo=owner/repo&amp;branch=main&amp;path=tracker/data/radar-data.json</code>
+            füllen diese Felder automatisch vor, ohne den Repo-Namen an einen Server zu senden.
+          </p>
+
+          <form id="connect-form" novalidate>
+            <div class="field">
+              <label for="input-repo">Repository (owner/repo)</label>
+              <input id="input-repo" name="repo" type="text" placeholder="owner/private-hub" autocomplete="off" required />
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label for="input-branch">Branch</label>
+                <input id="input-branch" name="branch" type="text" value="main" autocomplete="off" required />
+              </div>
+              <div class="field field-grow">
+                <label for="input-path">Dateipfad</label>
+                <input id="input-path" name="path" type="text" value="tracker/data/radar-data.json" autocomplete="off" required />
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="input-token">GitHub Fine-Grained Token (Read-Only)</label>
+              <input id="input-token" name="token" type="password" placeholder="Fine-Grained Personal Access Token" autocomplete="off" required />
+            </div>
+
+            <div class="checkbox-stack">
+              <label class="checkbox-line">
+                <input id="chk-remember-token" type="checkbox" />
+                <span>Token dauerhaft in diesem Browser merken (<code>localStorage</code>)</span>
+              </label>
+              <label class="checkbox-line">
+                <input id="chk-live-enrich" type="checkbox" checked />
+                <span>Live-GitHub-Daten (CI, Issues, PRs, Dependabot) ergänzen</span>
+              </label>
+            </div>
+
+            <div id="connect-error" class="alert alert-error" role="alert" hidden></div>
+
+            <button id="btn-connect-submit" type="submit" class="btn btn-primary btn-block">
+              Daten laden &amp; Dashboard öffnen
+            </button>
+          </form>
+
+          <details class="pat-help">
+            <summary>Minimaler Token in 3 Schritten</summary>
+            <ol>
+              <li>GitHub → <em>Settings → Developer settings → Fine-grained personal access tokens</em>.</li>
+              <li><strong>Repository access:</strong> privates Daten-Repo auswählen (für Live-CI optional alle getrackten Repos).</li>
+              <li><strong>Permissions:</strong> <em>Contents: Read-only</em> (Pflicht); optional <em>Actions, Issues, Pull requests, Dependabot alerts: Read-only</em>.</li>
+            </ol>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Dashboard Shell -->
+    <div id="dashboard-shell" class="dashboard-shell" hidden>
+      <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
+
+      <aside id="sidebar" class="sidebar" aria-label="Projekt-Navigation">
+        <div class="sidebar-header">
+          <div class="brand">
+            <span class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="9" opacity="0.45"></circle>
+                <circle cx="12" cy="12" r="4.5"></circle>
+                <line x1="12" y1="12" x2="18.2" y2="5.8" stroke-linecap="round"></line>
+              </svg>
+            </span>
+            <span class="brand-text">Project Radar</span>
+          </div>
+          <button id="btn-sidebar-close" type="button" class="icon-btn mobile-only" aria-label="Menü schließen">✕</button>
+        </div>
+
+        <nav class="nav-primary" aria-label="Hauptbereiche">
+          <button id="nav-overview" type="button" class="nav-item active" data-view="overview">
+            <span>Gesamtübersicht</span>
+            <span id="nav-count-projects" class="nav-badge">0</span>
+          </button>
+          <button id="nav-priorities" type="button" class="nav-item" data-view="priorities">
+            <span>Sofort-Maßnahmen</span>
+            <span id="nav-count-critical" class="nav-badge nav-badge-crit">0</span>
+          </button>
+          <button id="nav-findings" type="button" class="nav-item" data-view="findings">
+            <span>Alle Befunde</span>
+            <span id="nav-count-findings" class="nav-badge">0</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-divider"></div>
+
+        <div class="sidebar-section-head">
+          <span>Projekte</span>
+          <span id="sidebar-excluded-hint" class="muted micro"></span>
+        </div>
+
+        <div id="sidebar-project-groups" class="sidebar-groups"></div>
+
+        <div class="sidebar-footer">
+          <div id="source-pill" class="source-status"></div>
+          <div class="sidebar-footer-actions">
+            <button id="btn-open-settings" type="button" class="btn btn-ghost btn-sm">Quelle</button>
+            <button id="btn-disconnect" type="button" class="btn btn-ghost btn-sm">Trennen</button>
+          </div>
+        </div>
+      </aside>
+
+      <div class="main-column">
+        <header class="topbar">
+          <div class="topbar-left">
+            <button id="btn-sidebar-open" type="button" class="icon-btn mobile-only" aria-label="Menü öffnen">☰</button>
+            <div id="topbar-breadcrumb" class="breadcrumb"></div>
+          </div>
+          <div class="topbar-right">
+            <button id="btn-refresh-live" type="button" class="btn btn-ghost btn-sm" hidden>Live-Daten prüfen</button>
+            <button id="btn-export-md" type="button" class="btn btn-ghost btn-sm">Report (.md)</button>
+            <button id="btn-export-json" type="button" class="btn btn-ghost btn-sm">Status (.json)</button>
+            <button id="dash-theme-toggle" type="button" class="icon-btn" aria-label="Farbschema wechseln" title="Hell/Dunkel wechseln">
+              <span class="theme-icon" aria-hidden="true"></span>
+            </button>
+          </div>
+        </header>
+
+        <main id="main-content" class="main-content" tabindex="-1"></main>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast notifications -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- Lightweight connection info / reload dialog -->
+  <dialog id="source-dialog" class="modal">
+    <div class="modal-head">
+      <h3>Datenquelle &amp; Einstellungen</h3>
+      <button id="btn-close-dialog" type="button" class="icon-btn" aria-label="Dialog schließen">✕</button>
+    </div>
+    <div id="source-dialog-body" class="modal-body"></div>
+  </dialog>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
