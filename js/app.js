@@ -64,7 +64,7 @@ const state = {
   projectFilter: { tab: "all", severity: "all", status: "all", search: "" },
   globalFilter: { group: "all", project: "all", category: "all", severity: "all", effort: "all", status: "active", source: "all", search: "" },
   rememberToken: false,
-  liveEnrichEnabled: true,
+  liveEnrichEnabled: false,
 };
 
 function loadJson(key, fallback) {
@@ -1428,7 +1428,7 @@ function bootstrap() {
   document.getElementById("input-branch").value = branchPrefill;
   document.getElementById("input-path").value = pathPrefill;
   document.getElementById("chk-remember-token").checked = Boolean(localStorage.getItem(STORAGE_KEYS.token) || savedCfg.rememberToken);
-  document.getElementById("chk-live-enrich").checked = savedCfg.liveEnrich !== false;
+  document.getElementById("chk-live-enrich").checked = Boolean(savedCfg.liveEnrich);
 
   if (params.get("project")) {
     state.route = { view: "project", projectId: params.get("project") };
@@ -1444,7 +1444,7 @@ function bootstrap() {
       path: pathPrefill,
       token: savedToken,
       rememberToken: Boolean(localStorage.getItem(STORAGE_KEYS.token)),
-      liveEnrich: savedCfg.liveEnrich !== false,
+      liveEnrich: Boolean(savedCfg.liveEnrich),
     });
   } else {
     openConnectGate();

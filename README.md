@@ -17,13 +17,11 @@ Statische, rein clientseitige **GitHub Pages Web-App** zur zentralen Übersicht 
 - **Live-GitHub-Abgleich (optional):** Ergänzt auf Wunsch frische `pushed_at`-Zeitstempel, offene Issues/PRs, letzten Actions-Lauf und Dependabot-Status direkt aus der GitHub API (fehlende Berechtigungen für einzelne Repos werden fehlertolerant ignoriert).
 - **Lokaler JSON-Import & Demo-Modus:** Funktioniert auch vollständig offline per Drag-and-Drop einer lokalen `radar-data.json`.
 
-## Einrichtung mit Fine-Grained Token (Read-Only)
+## Einrichtung mit Fine-Grained Token (Read-Only — Variante A empfohlen)
 
 1. Öffne in GitHub **Settings → Developer settings → Fine-grained personal access tokens → Generate new token**.
-2. Wähle unter **Repository access** → *Only select repositories* dein privates Daten-Repository (optional zusätzlich die überwachten Repos für Live-Metriken).
-3. Vergib unter **Permissions**:
-   - *Contents*: **Read-only** (erforderlich)
-   - Optional für Live-Anreicherung: *Actions*, *Issues*, *Pull requests*, *Dependabot alerts* (jeweils **Read-only**)
+2. Wähle unter **Repository access** → *Only select repositories* **nur** dein privates Daten-Repository *(kein Token-Update nötig, sobald neue Projekte hinzukommen — dein Scanner aktualisiert die zentrale JSON-Datei)*.
+3. Vergib unter **Permissions** ausschließlich *Contents*: **Read-only**. *(Nur falls du zusätzlich im Browser Live-Metriken über alle Repos abrufen willst: `All repositories` mit Read-only für Actions, Issues, Pull requests, Dependabot alerts und Checkbox „Optional: Live-GitHub-Daten im Browser nachladen“ aktivieren.)*
 4. Öffne die GitHub-Pages-URL mit deiner Lesezeichen-Konfiguration:
    ```text
    https://<user>.github.io/project-radar/#repo=<owner>/<private-repo>&branch=main&path=tracker/data/radar-data.json

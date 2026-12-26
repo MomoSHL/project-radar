@@ -111,8 +111,8 @@
                 <span>Token dauerhaft in diesem Browser merken (<code>localStorage</code>)</span>
               </label>
               <label class="checkbox-line">
-                <input id="chk-live-enrich" type="checkbox" checked />
-                <span>Live-GitHub-Daten (CI, Issues, PRs, Dependabot) ergänzen</span>
+                <input id="chk-live-enrich" type="checkbox" />
+                <span>Optional: Live-GitHub-Daten im Browser nachladen (nur bei Multi-Repo-Token nötig)</span>
               </label>
             </div>
 
@@ -124,11 +124,11 @@
           </form>
 
           <details class="pat-help">
-            <summary>Minimaler Token in 3 Schritten</summary>
+            <summary>Minimaler Token in 3 Schritten (Variante A — empfohlen)</summary>
             <ol>
               <li>GitHub → <em>Settings → Developer settings → Fine-grained personal access tokens</em>.</li>
-              <li><strong>Repository access:</strong> privates Daten-Repo auswählen (für Live-CI optional alle getrackten Repos).</li>
-              <li><strong>Permissions:</strong> <em>Contents: Read-only</em> (Pflicht); optional <em>Actions, Issues, Pull requests, Dependabot alerts: Read-only</em>.</li>
+              <li><strong>Repository access:</strong> nur dein privates Daten-Repo auswählen (<strong>kein Token-Update</strong> nötig, wenn neue Projekte dazukommen).</li>
+              <li><strong>Permissions:</strong> nur <em>Contents: Read-only</em>. <em>(Actions/Issues/PRs/Dependabot nur nötig, wenn du einen Multi-Repo-Token für Live-Abrufe im Browser wählst.)</em></li>
             </ol>
           </details>
         </div>
