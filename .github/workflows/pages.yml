@@ -28,6 +28,15 @@ jobs:
           mkdir -p _site
           cp index.html styles.css demo-data.json .nojekyll _site/
           cp -r js _site/js
+          SHORT_SHA="${GITHUB_SHA::7}"
+          sed -E -i \
+            -e "s|href=\"styles\.css(\?v=[^\"]*)?\"|href=\"styles.css?v=${SHORT_SHA}\"|g" \
+            -e "s|src=\"js/app\.js(\?v=[^\"]*)?\"|src=\"js/app.js?v=${SHORT_SHA}\"|g" \
+            _site/index.html
+          sed -E -i \
+            -e "s|from \"\.\/github-api\.js(\?v=[^\"]*)?\"|from \"./github-api.js?v=${SHORT_SHA}\"|g" \
+            -e "s|from \"\.\/scoring\.js(\?v=[^\"]*)?\"|from \"./scoring.js?v=${SHORT_SHA}\"|g" \
+            _site/js/app.js
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact
