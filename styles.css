@@ -1052,6 +1052,37 @@ p { margin: 0; }
   background: var(--surface-subtle);
   align-items: center;
 }
+.filter-bar:last-child {
+  border-bottom: none;
+}
+.todo-group-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.todo-group-link {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  cursor: pointer;
+  text-align: left;
+}
+.todo-group-link:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+.todo-group-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .filter-bar input[type="search"],
 .filter-bar select {
   margin: 0;

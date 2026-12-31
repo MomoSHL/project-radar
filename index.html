@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=20261226-2" />
+  <link rel="stylesheet" href="styles.css?v=20261231-1" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -163,6 +163,10 @@
             <span>Sofort-Maßnahmen</span>
             <span id="nav-count-critical" class="nav-badge nav-badge-crit">0</span>
           </button>
+          <button id="nav-todos" type="button" class="nav-item" data-view="todos">
+            <span>To-dos</span>
+            <span id="nav-count-todos" class="nav-badge">0</span>
+          </button>
           <button id="nav-findings" type="button" class="nav-item" data-view="findings">
             <span>Alle Befunde</span>
             <span id="nav-count-findings" class="nav-badge">0</span>
@@ -220,6 +224,6 @@
     <div id="source-dialog-body" class="modal-body"></div>
   </dialog>
 
-  <script type="module" src="js/app.js?v=20261226-2"></script>
+  <script type="module" src="js/app.js?v=20261231-1"></script>
 </body>
 </html>
