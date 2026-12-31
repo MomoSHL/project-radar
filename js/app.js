@@ -63,6 +63,7 @@ const state = {
   projectSort: { key: "healthScore", dir: "asc" },
   projectFilter: { tab: "all", severity: "all", status: "all", search: "" },
   globalFilter: { group: "all", project: "all", category: "all", severity: "all", effort: "all", status: "active", source: "all", search: "" },
+  todoFilter: { project: "all", severity: "all", effort: "all", status: "active", groupBy: "project", search: "" },
   rememberToken: false,
   liveEnrichEnabled: false,
 };
@@ -308,6 +309,8 @@ function renderSidebar() {
 
   document.getElementById("nav-count-projects").textContent = String(vm.portfolio.projectCount);
   document.getElementById("nav-count-critical").textContent = String(vm.portfolio.bySeverity.critical + vm.portfolio.bySeverity.high);
+  const todoBadge = document.getElementById("nav-count-todos");
+  if (todoBadge) todoBadge.textContent = String(vm.portfolio.byCategory.todo);
   document.getElementById("nav-count-findings").textContent = String(vm.portfolio.active);
 
   document.querySelectorAll(".nav-primary .nav-item").forEach((btn) => {
@@ -365,6 +368,8 @@ function renderBreadcrumb() {
     el.innerHTML = `<strong>Gesamtübersicht</strong> <span>·</span> <span>${vm.portfolio.projectCount} Projekte</span>`;
   } else if (state.route.view === "priorities") {
     el.innerHTML = `<button type="button" data-bc-view="overview">Übersicht</button> <span>/</span> <strong>Sofort-Maßnahmen</strong>`;
+  } else if (state.route.view === "todos") {
+    el.innerHTML = `<button type="button" data-bc-view="overview">Übersicht</button> <span>/</span> <strong>To-dos</strong>`;
   } else if (state.route.view === "findings") {
     el.innerHTML = `<button type="button" data-bc-view="overview">Übersicht</button> <span>/</span> <strong>Alle Befunde</strong>`;
   } else if (state.route.view === "project") {
@@ -520,6 +525,7 @@ function renderOverview() {
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button id="btn-ov-priorities" type="button" class="btn btn-primary btn-sm">Sofort-Maßnahmen (${p.bySeverity.critical + p.bySeverity.high})</button>
+        <button id="btn-ov-todos" type="button" class="btn btn-ghost btn-sm">To-dos (${p.byCategory.todo})</button>
         <button id="btn-ov-findings" type="button" class="btn btn-ghost btn-sm">Alle ${p.active} Befunde</button>
       </div>
     </div>
@@ -653,6 +659,7 @@ function renderOverview() {
     });
   });
   document.getElementById("btn-ov-priorities")?.addEventListener("click", () => navigate("priorities"));
+  document.getElementById("btn-ov-todos")?.addEventListener("click", () => navigate("todos"));
   document.getElementById("btn-ov-findings")?.addEventListener("click", () => navigate("findings"));
   document.getElementById("btn-see-all-prio")?.addEventListener("click", () => navigate("priorities"));
   document.getElementById("btn-see-all-qw")?.addEventListener("click", () => navigate("priorities"));
@@ -1099,6 +1106,229 @@ function renderPrioritiesView() {
   bindFindingInteractions(main);
 }
 
+function renderTodosView() {
+  const vm = state.vm;
+  const tf = state.todoFilter;
+  const main = document.getElementById("main-content");
+
+  const allTodos = vm.findings.filter((f) => f.category === "todo");
+  const openCount = allTodos.filter((f) => f._status === "open").length;
+  const inProgressCount = allTodos.filter((f) => f._status === "in_progress").length;
+  const activeCount = openCount + inProgressCount;
+  const resolvedCount = allTodos.filter((f) => f._status === "resolved").length;
+  const quickWinCount = allTodos.filter((f) => isActiveStatus(f._status) && f.effort === "S").length;
+  const activeProjectsCount = new Set(
+    allTodos.filter((f) => isActiveStatus(f._status)).map((f) => f.projectId)
+  ).size;
+
+  const activeByProject = new Map();
+  for (const f of allTodos) {
+    if (isActiveStatus(f._status)) {
+      activeByProject.set(f.projectId, (activeByProject.get(f.projectId) || 0) + 1);
+    }
+  }
+
+  const todoProjectIds = new Set(allTodos.map((f) => f.projectId));
+  const projOpts = [...todoProjectIds]
+    .map((pid) => vm.projectMap.get(pid))
+    .filter(Boolean)
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map(
+      (p) =>
+        `<option value="${escapeHtml(p.id)}" ${tf.project === p.id ? "selected" : ""}>${escapeHtml(p.name)} (${activeByProject.get(p.id) || 0} offen)</option>`
+    )
+    .join("");
+
+  const filtered = allTodos
+    .filter((f) => tf.project === "all" || f.projectId === tf.project)
+    .filter((f) => tf.severity === "all" || f.severity === tf.severity)
+    .filter((f) => tf.effort === "all" || f.effort === tf.effort)
+    .filter((f) => {
+      if (tf.status === "all") return true;
+      if (tf.status === "active") return isActiveStatus(f._status);
+      return f._status === tf.status;
+    })
+    .filter((f) => {
+      if (!tf.search.trim()) return true;
+      const q = tf.search.trim().toLowerCase();
+      const pName = vm.projectMap.get(f.projectId)?.name || "";
+      return (
+        f.title.toLowerCase().includes(q) ||
+        f.summary.toLowerCase().includes(q) ||
+        (f.remediation || "").toLowerCase().includes(q) ||
+        f.id.toLowerCase().includes(q) ||
+        pName.toLowerCase().includes(q) ||
+        (f.files || []).some((x) => x.toLowerCase().includes(q)) ||
+        (f.tags || []).some((x) => x.toLowerCase().includes(q))
+      );
+    })
+    .sort(
+      (a, b) =>
+        (SEVERITY_ORDER[a.severity] ?? 9) - (SEVERITY_ORDER[b.severity] ?? 9) ||
+        (EFFORT_ORDER[a.effort] ?? 9) - (EFFORT_ORDER[b.effort] ?? 9) ||
+        a.id.localeCompare(b.id)
+    );
+
+  const emptyHtml = `
+    <div class="empty-state">
+      <div>Keine To-dos entsprechen der aktuellen Filterauswahl.</div>
+      ${tf.status === "active" && allTodos.length > 0 ? `<button id="btn-show-all-todos" type="button" class="btn btn-ghost btn-sm" style="margin-top:10px">Alle ${allTodos.length} To-dos anzeigen</button>` : ""}
+    </div>
+  `;
+
+  let flatContentHtml = "";
+  let groupedSectionsHtml = "";
+
+  if (tf.groupBy === "flat") {
+    flatContentHtml = `<div class="finding-list">${filtered.map((f) => renderFindingCard(f, vm.projectMap.get(f.projectId), true)).join("") || emptyHtml}</div>`;
+  } else if (filtered.length === 0) {
+    groupedSectionsHtml = `<section class="sheet">${emptyHtml}</section>`;
+  } else {
+    const byProject = new Map();
+    for (const f of filtered) {
+      if (!byProject.has(f.projectId)) byProject.set(f.projectId, []);
+      byProject.get(f.projectId).push(f);
+    }
+    const groups = [...byProject.entries()].sort(([pidA, itemsA], [pidB, itemsB]) => {
+      const sevA = Math.min(...itemsA.map((f) => SEVERITY_ORDER[f.severity] ?? 9));
+      const sevB = Math.min(...itemsB.map((f) => SEVERITY_ORDER[f.severity] ?? 9));
+      const nameA = vm.projectMap.get(pidA)?.name || pidA;
+      const nameB = vm.projectMap.get(pidB)?.name || pidB;
+      return sevA - sevB || itemsB.length - itemsA.length || nameA.localeCompare(nameB);
+    });
+
+    groupedSectionsHtml = groups
+      .map(([pid, items]) => {
+        const proj = vm.projectMap.get(pid);
+        const projName = proj ? proj.name : pid;
+        const grpLabel = proj ? vm.groupMap.get(proj.group)?.label || proj.group : "";
+        const tone = proj ? toneForScore(proj.scores.healthScore) : null;
+        return `
+          <section class="sheet">
+            <div class="sheet-head">
+              <div class="todo-group-title">
+                ${proj ? `<button type="button" class="todo-group-link" data-open-project-todos="${escapeHtml(pid)}">${escapeHtml(projName)}</button>` : `<strong>${escapeHtml(projName)}</strong>`}
+                ${grpLabel ? `<span class="muted small">${escapeHtml(grpLabel)}</span>` : ""}
+                ${proj ? `<span class="proj-score-dot tone-${tone}-bg">${proj.scores.healthScore}</span>` : ""}
+              </div>
+              <div class="todo-group-actions">
+                <span class="badge badge-neutral">${items.length} ${items.length === 1 ? "To-do" : "To-dos"}</span>
+                ${proj ? `<button type="button" class="btn btn-ghost btn-sm" data-open-project-todos="${escapeHtml(pid)}">Im Projekt öffnen →</button>` : ""}
+              </div>
+            </div>
+            <div class="finding-list">
+              ${items.map((f) => renderFindingCard(f, proj, false)).join("")}
+            </div>
+          </section>
+        `;
+      })
+      .join("");
+  }
+
+  main.innerHTML = `
+    <div class="page-header">
+      <div>
+        <h1>To-dos (${filtered.length})</h1>
+        <p class="page-subtitle">
+          ${activeCount} aktive Aufgaben über ${activeProjectsCount} ${activeProjectsCount === 1 ? "Projekt" : "Projekte"} · ${resolvedCount} von ${allTodos.length} erledigt.
+        </p>
+      </div>
+      <button id="btn-reset-todo-filters" type="button" class="btn btn-ghost btn-sm">Filter zurücksetzen</button>
+    </div>
+
+    <section class="grid-4" aria-label="To-do-Kennzahlen">
+      <div class="sheet sheet-pad">
+        <div class="kpi-label">Offen</div>
+        <div class="kpi-value" style="margin:6px 0">${openCount}</div>
+        <p class="small secondary">${activeProjectsCount} ${activeProjectsCount === 1 ? "Projekt" : "Projekte"} betroffen</p>
+      </div>
+      <div class="sheet sheet-pad">
+        <div class="kpi-label">In Arbeit</div>
+        <div class="kpi-value tone-good" style="margin:6px 0">${inProgressCount}</div>
+        <p class="small secondary">${activeCount} aktiv gesamt</p>
+      </div>
+      <div class="sheet sheet-pad">
+        <div class="kpi-label">Quick Wins (S)</div>
+        <div class="kpi-value tone-healthy" style="margin:6px 0">${quickWinCount}</div>
+        <p class="small secondary">Aktive To-dos mit kleinem Aufwand</p>
+      </div>
+      <div class="sheet sheet-pad">
+        <div class="kpi-label">Erledigt</div>
+        <div class="kpi-value tone-healthy" style="margin:6px 0">${resolvedCount}</div>
+        <p class="small secondary">von ${allTodos.length} To-dos gesamt</p>
+      </div>
+    </section>
+
+    <section class="sheet">
+      <div class="filter-bar">
+        <input id="tf-search" type="search" placeholder="Suche in To-dos nach Projekt, Titel, Datei, Tag, ID…" value="${escapeHtml(tf.search)}" />
+        <select id="tf-status" aria-label="Status">
+          <option value="active" ${tf.status === "active" ? "selected" : ""}>Aktiv (offen / in Arbeit)</option>
+          <option value="open" ${tf.status === "open" ? "selected" : ""}>Nur offen</option>
+          <option value="in_progress" ${tf.status === "in_progress" ? "selected" : ""}>In Arbeit</option>
+          <option value="resolved" ${tf.status === "resolved" ? "selected" : ""}>Behoben</option>
+          <option value="accepted" ${tf.status === "accepted" ? "selected" : ""}>Akzeptiert</option>
+          <option value="all" ${tf.status === "all" ? "selected" : ""}>Alle Status</option>
+        </select>
+        <select id="tf-project" aria-label="Projekt">
+          <option value="all" ${tf.project === "all" ? "selected" : ""}>Alle Projekte</option>
+          ${projOpts}
+        </select>
+        <select id="tf-severity" aria-label="Schweregrad">
+          <option value="all" ${tf.severity === "all" ? "selected" : ""}>Alle Schweregrade</option>
+          ${Object.entries(SEV_LABELS).map(([k, v]) => `<option value="${k}" ${tf.severity === k ? "selected" : ""}>${v}</option>`).join("")}
+        </select>
+        <select id="tf-effort" aria-label="Aufwand">
+          <option value="all" ${tf.effort === "all" ? "selected" : ""}>Aufwand S/M/L</option>
+          <option value="S" ${tf.effort === "S" ? "selected" : ""}>S (klein)</option>
+          <option value="M" ${tf.effort === "M" ? "selected" : ""}>M (mittel)</option>
+          <option value="L" ${tf.effort === "L" ? "selected" : ""}>L (groß)</option>
+        </select>
+        <select id="tf-groupBy" aria-label="Ansicht">
+          <option value="project" ${tf.groupBy === "project" ? "selected" : ""}>Nach Projekt gruppiert</option>
+          <option value="flat" ${tf.groupBy === "flat" ? "selected" : ""}>Flache Liste (Priorität)</option>
+        </select>
+      </div>
+      ${flatContentHtml}
+    </section>
+
+    ${groupedSectionsHtml}
+  `;
+
+  document.getElementById("btn-reset-todo-filters")?.addEventListener("click", () => {
+    state.todoFilter = { project: "all", severity: "all", effort: "all", status: "active", groupBy: "project", search: "" };
+    renderTodosView();
+  });
+  document.getElementById("btn-show-all-todos")?.addEventListener("click", () => {
+    state.todoFilter.status = "all";
+    renderTodosView();
+  });
+  ["status", "project", "severity", "effort", "groupBy"].forEach((k) => {
+    document.getElementById(`tf-${k}`)?.addEventListener("change", (e) => {
+      state.todoFilter[k] = e.target.value;
+      renderTodosView();
+    });
+  });
+  document.getElementById("tf-search")?.addEventListener("input", (e) => {
+    state.todoFilter.search = e.target.value;
+    renderTodosView();
+    const el = document.getElementById("tf-search");
+    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  });
+  main.querySelectorAll("[data-open-project-todos]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const pid = btn.dataset.openProjectTodos;
+      if (pid && vm.projectMap.has(pid)) {
+        navigate("project", pid);
+        state.projectFilter.tab = "todo";
+        renderProjectDetail();
+      }
+    });
+  });
+
+  bindFindingInteractions(main);
+}
+
 function renderShell() {
   renderSidebar();
   renderBreadcrumb();
@@ -1106,6 +1336,7 @@ function renderShell() {
   else if (state.route.view === "project") renderProjectDetail();
   else if (state.route.view === "findings") renderFindingsView();
   else if (state.route.view === "priorities") renderPrioritiesView();
+  else if (state.route.view === "todos") renderTodosView();
   else renderOverview();
 }
 
@@ -1406,7 +1637,7 @@ function wireEvents() {
     if (pid && state.vm?.projectMap.has(pid)) {
       state.route = { view: "project", projectId: pid };
       renderShell();
-    } else if (v && ["overview", "findings", "priorities"].includes(v)) {
+    } else if (v && ["overview", "findings", "priorities", "todos"].includes(v)) {
       state.route = { view: v, projectId: null };
       renderShell();
     }
@@ -1432,7 +1663,7 @@ function bootstrap() {
 
   if (params.get("project")) {
     state.route = { view: "project", projectId: params.get("project") };
-  } else if (["findings", "priorities"].includes(params.get("view"))) {
+  } else if (["findings", "priorities", "todos"].includes(params.get("view"))) {
     state.route = { view: params.get("view"), projectId: null };
   }
 
