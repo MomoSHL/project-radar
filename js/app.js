@@ -61,8 +61,9 @@ const state = {
   notes: loadJson(STORAGE_KEYS.notes, {}),
   route: { view: "overview", projectId: null },
   projectSort: { key: "healthScore", dir: "asc" },
-  projectFilter: { tab: "all", severity: "all", status: "all", search: "" },
-  globalFilter: { group: "all", project: "all", category: "all", severity: "all", effort: "all", status: "active", source: "all", search: "" },
+  projectFilter: { tab: "all", domain: "all", severity: "all", status: "all", density: "detailed", search: "" },
+  prioritiesFilter: { mode: "packages", packageId: "all", domain: "all", project: "all", severity: "all", category: "all", status: "active", density: "compact", search: "" },
+  globalFilter: { group: "all", project: "all", domain: "all", packageId: "all", category: "all", severity: "all", effort: "all", status: "active", source: "all", groupBy: "flat", density: "compact", search: "" },
   todoFilter: { project: "all", severity: "all", effort: "all", status: "active", groupBy: "project", search: "" },
   rememberToken: false,
   liveEnrichEnabled: false,
@@ -269,6 +270,84 @@ function categoryBadge(cat) {
   return `<span class="badge badge-neutral">${escapeHtml(CAT_LABELS[cat] || cat)}</span>`;
 }
 
+function priorityBadge(priority) {
+  const p = String(priority || "P3").toUpperCase();
+  const cls = p === "P0" ? "badge-p0" : p === "P1" ? "badge-p1" : p === "P2" ? "badge-p2" : "badge-p3";
+  return `<span class="badge ${cls}">${escapeHtml(p)}</span>`;
+}
+
+function domainBadge(domainId, vm, clickable = true) {
+  const dom = vm?.domainMap?.get(domainId);
+  const label = dom ? (dom.shortLabel || dom.label) : domainId;
+  if (!label) return "";
+  if (clickable) {
+    return `<button type="button" class="badge badge-domain" data-domain-jump="${escapeHtml(domainId)}" title="Nach Kategorie filtern">${escapeHtml(label)}</button>`;
+  }
+  return `<span class="badge badge-domain">${escapeHtml(label)}</span>`;
+}
+
+function packageBadge(packageId, vm, clickable = true) {
+  const wp = vm?.workPackageMap?.get(packageId);
+  if (!wp) return "";
+  const label = `${wp.id} · ${wp.priority}`;
+  if (clickable) {
+    return `<button type="button" class="badge badge-pkg" data-pkg-jump="${escapeHtml(wp.id)}" title="${escapeHtml(wp.label)}">${escapeHtml(label)}</button>`;
+  }
+  return `<span class="badge badge-pkg">${escapeHtml(label)}</span>`;
+}
+
+function matchesSearch(f, q, vm) {
+  if (!q) return true;
+  const pName = vm?.projectMap?.get(f.projectId)?.name || "";
+  const dLabel = vm?.domainMap?.get(f._domain)?.label || "";
+  const wLabel = vm?.workPackageMap?.get(f._packageId)?.label || "";
+  return (
+    f.title.toLowerCase().includes(q) ||
+    f.summary.toLowerCase().includes(q) ||
+    (f.remediation || "").toLowerCase().includes(q) ||
+    f.id.toLowerCase().includes(q) ||
+    pName.toLowerCase().includes(q) ||
+    dLabel.toLowerCase().includes(q) ||
+    wLabel.toLowerCase().includes(q) ||
+    (f.files || []).some((x) => x.toLowerCase().includes(q)) ||
+    (f.tags || []).some((x) => x.toLowerCase().includes(q))
+  );
+}
+
+function renderDensityToggle(current, idPrefix) {
+  return `
+    <div class="density-toggle" role="group" aria-label="Darstellung">
+      <button type="button" class="density-btn ${current === "compact" ? "active" : ""}" data-${idPrefix}-density="compact">Kompakt</button>
+      <button type="button" class="density-btn ${current === "detailed" ? "active" : ""}" data-${idPrefix}-density="detailed">Ausführlich</button>
+    </div>
+  `;
+}
+
+function syncToggleAllButton(container) {
+  const btn = container.querySelector("[data-toggle-all]");
+  if (!btn) return;
+  const items = [...container.querySelectorAll("details.pkg-accordion")];
+  const allOpen = items.length > 0 && items.every((d) => d.open);
+  btn.setAttribute("aria-expanded", String(allOpen));
+}
+
+function bindAccordionToggleAll(container) {
+  const btn = container.querySelector("[data-toggle-all]");
+  if (btn) {
+    btn.addEventListener("click", () => {
+      const expand = btn.getAttribute("aria-expanded") !== "true";
+      container.querySelectorAll("details.pkg-accordion").forEach((d) => {
+        d.open = expand;
+      });
+      syncToggleAllButton(container);
+    });
+  }
+  container.querySelectorAll("details.pkg-accordion").forEach((d) => {
+    d.addEventListener("toggle", () => syncToggleAllButton(container));
+  });
+  syncToggleAllButton(container);
+}
+
 function recomputeAndRender() {
   if (!state.rawData) return;
   state.vm = recomputeViewModel(state.rawData, state.statusOverrides, state.liveByProjectId);
@@ -289,7 +368,7 @@ function openDashboard() {
 function navigate(view, projectId = null) {
   state.route = { view, projectId };
   if (view === "project") {
-    state.projectFilter = { tab: "all", severity: "all", status: "all", search: "" };
+    state.projectFilter = { tab: "all", domain: "all", severity: "all", status: "all", density: "detailed", search: "" };
   }
   updateHashRoute(view, projectId);
   closeMobileSidebar();
@@ -367,7 +446,7 @@ function renderBreadcrumb() {
   if (state.route.view === "overview") {
     el.innerHTML = `<strong>Gesamtübersicht</strong> <span>·</span> <span>${vm.portfolio.projectCount} Projekte</span>`;
   } else if (state.route.view === "priorities") {
-    el.innerHTML = `<button type="button" data-bc-view="overview">Übersicht</button> <span>/</span> <strong>Sofort-Maßnahmen</strong>`;
+    el.innerHTML = `<button type="button" data-bc-view="overview">Übersicht</button> <span>/</span> <strong>Maßnahmenplan</strong>`;
   } else if (state.route.view === "todos") {
     el.innerHTML = `<button type="button" data-bc-view="overview">Übersicht</button> <span>/</span> <strong>To-dos</strong>`;
   } else if (state.route.view === "findings") {
@@ -473,6 +552,45 @@ function renderOverview() {
     })
     .join("");
 
+  const domainsHtml = p.domains
+    .map((d) => {
+      const pct = p.active > 0 ? Math.round((d.active * 100) / p.active) : 0;
+      const color = d.critical > 0 ? "var(--crit)" : d.high > 0 ? "var(--high)" : "var(--accent)";
+      return `
+        <div class="bar-row" data-filter-domain="${escapeHtml(d.id)}" title="Befunde dieser Themen-Kategorie anzeigen">
+          <div class="bar-row-head">
+            <span><strong>${escapeHtml(d.label)}</strong></span>
+            <span class="mono tabular small"><strong>${d.active}</strong> aktiv · ${d.critical > 0 ? `${d.critical} krit. · ` : ""}${d.high} hoch</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill" style="width:${Math.max(4, pct)}%;background:${color}"></div></div>
+        </div>
+      `;
+    })
+    .join("");
+
+  const roadmapHtml = p.workPackages
+    .map((wp) => {
+      const doneCls = wp.active === 0 ? "is-done" : "";
+      return `
+        <button type="button" class="pkg-mini-card prio-${escapeHtml(wp.priority)} ${doneCls}" data-open-pkg="${escapeHtml(wp.id)}">
+          <div class="pkg-mini-top">
+            <span style="display:inline-flex;align-items:center;gap:6px">
+              ${priorityBadge(wp.priority)}
+              <span class="mono micro muted">${escapeHtml(wp.id)}</span>
+            </span>
+            <span class="micro muted">${escapeHtml(wp.urgency)}</span>
+          </div>
+          <div class="pkg-mini-title">${escapeHtml(wp.label.replace(/^Paket \d+:\s*/, ""))}</div>
+          <div class="pkg-progress-bar" aria-label="${wp.progressPct}% erledigt"><span style="width:${wp.progressPct}%"></span></div>
+          <div class="pkg-mini-stats tabular">
+            <span>${wp.critical > 0 ? `<strong class="tone-critical">${wp.critical} krit.</strong> · ` : ""}${wp.high > 0 ? `${wp.high} hoch · ` : ""}${wp.active} offen</span>
+            <span class="mono">${wp.resolved}/${wp.total}</span>
+          </div>
+        </button>
+      `;
+    })
+    .join("");
+
   const prioHtml = p.topPriorities.slice(0, 6)
     .map((f) => {
       const projName = vm.projectMap.get(f.projectId)?.name || f.projectId;
@@ -484,6 +602,7 @@ function renderOverview() {
             <div class="priority-meta">
               <span>${escapeHtml(projName)}</span>
               <span>${escapeHtml(CAT_LABELS[f.category])}</span>
+              <span>${escapeHtml(vm.workPackageMap.get(f._packageId)?.id || "")}</span>
               <span class="mono">${escapeHtml(f.id)}</span>
             </div>
           </div>
@@ -524,7 +643,7 @@ function renderOverview() {
         </p>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
-        <button id="btn-ov-priorities" type="button" class="btn btn-primary btn-sm">Sofort-Maßnahmen (${p.bySeverity.critical + p.bySeverity.high})</button>
+        <button id="btn-ov-priorities" type="button" class="btn btn-primary btn-sm">Maßnahmenplan (${p.workPackages.length} Pakete)</button>
         <button id="btn-ov-todos" type="button" class="btn btn-ghost btn-sm">To-dos (${p.byCategory.todo})</button>
         <button id="btn-ov-findings" type="button" class="btn btn-ghost btn-sm">Alle ${p.active} Befunde</button>
       </div>
@@ -561,6 +680,14 @@ function renderOverview() {
       </div>
     </section>
 
+    <section class="sheet sheet-pad" aria-label="Teilpakete nach Dringlichkeit">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:8px;margin-bottom:14px">
+        <h2 style="font-size:15px">Teilpakete nach Dringlichkeit (P0 → P3)</h2>
+        <span class="muted small">Klick öffnet das Teilpaket im Maßnahmenplan</span>
+      </div>
+      <div class="pkg-roadmap-grid">${roadmapHtml}</div>
+    </section>
+
     <section class="sheet" aria-label="Projekt-Matrix">
       <div class="sheet-head">
         <h2>Alle Projekte im Vergleich</h2>
@@ -588,18 +715,26 @@ function renderOverview() {
     <section class="grid-2">
       <div class="sheet sheet-pad">
         <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px">
+          <h2 style="font-size:15px">Befunde nach Themen-Kategorie</h2>
+          <span class="muted small">Klick filtert Befunde</span>
+        </div>
+        <div class="bar-list">${domainsHtml}</div>
+      </div>
+      <div class="sheet sheet-pad">
+        <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px">
           <h2 style="font-size:15px">Health nach Projektgruppe</h2>
           <span class="muted small">Klick filtert Befunde</span>
         </div>
         <div class="bar-list">${groupsHtml}</div>
       </div>
-      <div class="sheet sheet-pad">
-        <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px">
-          <h2 style="font-size:15px">Übergreifende Muster</h2>
-          <span class="muted small">Portfolio-weite Hebel</span>
-        </div>
-        <div class="theme-list">${themesHtml}</div>
+    </section>
+
+    <section class="sheet sheet-pad">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px">
+        <h2 style="font-size:15px">Übergreifende Muster</h2>
+        <span class="muted small">Portfolio-weite Hebel</span>
       </div>
+      <div class="theme-list grid-2">${themesHtml}</div>
     </section>
 
     <section class="grid-2">
@@ -649,6 +784,22 @@ function renderOverview() {
       navigate("findings");
     });
   });
+  main.querySelectorAll("[data-filter-domain]").forEach((row) => {
+    row.addEventListener("click", () => {
+      state.globalFilter.domain = row.dataset.filterDomain;
+      state.globalFilter.project = "all";
+      state.globalFilter.group = "all";
+      navigate("findings");
+    });
+  });
+  main.querySelectorAll("[data-open-pkg]").forEach((card) => {
+    card.addEventListener("click", () => {
+      state.prioritiesFilter.mode = "packages";
+      state.prioritiesFilter.packageId = card.dataset.openPkg;
+      state.prioritiesFilter.domain = "all";
+      navigate("priorities");
+    });
+  });
   main.querySelectorAll("[data-jump-project]").forEach((row) => {
     row.addEventListener("click", () => {
       navigate("project", row.dataset.jumpProject);
@@ -666,6 +817,7 @@ function renderOverview() {
 }
 
 function renderFindingCard(f, project, showProjectLabel = false) {
+  const vm = state.vm;
   const st = f._status || f.status;
   const noteVal = state.notes[f.id] || "";
   const filesHtml = (f.files || [])
@@ -688,6 +840,8 @@ function renderFindingCard(f, project, showProjectLabel = false) {
           <div class="finding-badges">
             ${severityBadge(f.severity)}
             ${categoryBadge(f.category)}
+            ${packageBadge(f._packageId, vm, true)}
+            ${domainBadge(f._domain, vm, true)}
             ${showProjectLabel && project ? `<button type="button" class="badge badge-accent" style="border:none;cursor:pointer" data-proj-jump="${escapeHtml(project.id)}">${escapeHtml(project.name)}</button>` : ""}
             <span class="badge badge-neutral">Aufwand ${escapeHtml(f.effort)}</span>
             <span class="badge badge-neutral">${escapeHtml(IMPACT_LABELS[f.impact] || f.impact)}</span>
@@ -714,9 +868,81 @@ function renderFindingCard(f, project, showProjectLabel = false) {
   `;
 }
 
+function renderCompactFindingRow(f, project, showProjectLabel = false) {
+  const vm = state.vm;
+  const st = f._status || f.status;
+  const noteVal = state.notes[f.id] || "";
+  const filesHtml = (f.files || [])
+    .map((fileRef) => {
+      const href = buildFileUrl(project, fileRef);
+      return href
+        ? `<a class="file-chip" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(fileRef)}</a>`
+        : `<span class="file-chip">${escapeHtml(fileRef)}</span>`;
+    })
+    .join("");
+
+  const statusOptions = Object.entries(STATUS_LABELS)
+    .map(([k, label]) => `<option value="${k}" ${st === k ? "selected" : ""}>${label}</option>`)
+    .join("");
+
+  return `
+    <details class="finding-compact is-${escapeHtml(st)}" data-finding-id="${escapeHtml(f.id)}">
+      <summary>
+        <div class="finding-compact-main">
+          ${severityBadge(f.severity)}
+          ${showProjectLabel && project ? `<span class="badge badge-accent">${escapeHtml(project.name)}</span>` : ""}
+          <span class="finding-compact-title">${escapeHtml(f.title)}</span>
+        </div>
+        <div class="finding-compact-meta">
+          ${domainBadge(f._domain, vm, false)}
+          <span class="badge badge-neutral">${escapeHtml(CAT_LABELS[f.category] || f.category)}</span>
+          <span class="badge badge-neutral mono">${escapeHtml(f.effort)}</span>
+          <span class="finding-id">${escapeHtml(f.id)}</span>
+          <select class="finding-status-select" aria-label="Status für ${escapeHtml(f.id)}" data-status-select="${escapeHtml(f.id)}" data-stop-summary="1">
+            ${statusOptions}
+          </select>
+        </div>
+      </summary>
+      <div class="finding-compact-body">
+        <div class="finding-badges" style="margin-bottom:0">
+          ${packageBadge(f._packageId, vm, true)}
+          ${domainBadge(f._domain, vm, true)}
+          ${showProjectLabel && project ? `<button type="button" class="badge badge-accent" style="border:none;cursor:pointer" data-proj-jump="${escapeHtml(project.id)}">${escapeHtml(project.name)} öffnen →</button>` : ""}
+          <span class="badge badge-neutral">${escapeHtml(IMPACT_LABELS[f.impact] || f.impact)}</span>
+          <span class="badge badge-neutral">${f.source === "auto-scan" ? "Auto-Scan" : "Tiefen-Audit"}</span>
+        </div>
+        <p class="finding-summary">${escapeHtml(f.summary)}</p>
+        <div class="finding-remediation">
+          <strong>Empfohlene Lösung</strong>
+          ${escapeHtml(f.remediation)}
+        </div>
+        ${filesHtml ? `<div class="finding-files">${filesHtml}</div>` : ""}
+        <div class="finding-note-row">
+          <input type="text" class="finding-note-input" placeholder="Persönliche Notiz zu ${escapeHtml(f.id)} (nur lokal im Browser gespeichert)…"
+            value="${escapeHtml(noteVal)}" data-note-input="${escapeHtml(f.id)}" />
+        </div>
+      </div>
+    </details>
+  `;
+}
+
+function renderFindingItem(f, project, showProjectLabel, density) {
+  return density === "compact"
+    ? renderCompactFindingRow(f, project, showProjectLabel)
+    : renderFindingCard(f, project, showProjectLabel);
+}
+
 function bindFindingInteractions(container) {
+  container.querySelectorAll("[data-stop-summary]").forEach((el) => {
+    el.addEventListener("click", (e) => e.stopPropagation());
+    el.addEventListener("keydown", (e) => {
+      if (e.key === " " || e.key === "Enter") e.stopPropagation();
+    });
+  });
+
   container.querySelectorAll("[data-status-select]").forEach((sel) => {
-    sel.addEventListener("change", () => {
+    sel.addEventListener("change", (e) => {
+      e.stopPropagation();
       const id = sel.dataset.statusSelect;
       state.statusOverrides[id] = sel.value;
       saveJson(STORAGE_KEYS.overrides, state.statusOverrides);
@@ -737,7 +963,30 @@ function bindFindingInteractions(container) {
   });
 
   container.querySelectorAll("[data-proj-jump]").forEach((btn) => {
-    btn.addEventListener("click", () => navigate("project", btn.dataset.projJump));
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      navigate("project", btn.dataset.projJump);
+    });
+  });
+
+  container.querySelectorAll("[data-domain-jump]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      state.prioritiesFilter.mode = "domains";
+      state.prioritiesFilter.domain = btn.dataset.domainJump;
+      state.prioritiesFilter.packageId = "all";
+      navigate("priorities");
+    });
+  });
+
+  container.querySelectorAll("[data-pkg-jump]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      state.prioritiesFilter.mode = "packages";
+      state.prioritiesFilter.packageId = btn.dataset.pkgJump;
+      state.prioritiesFilter.domain = "all";
+      navigate("priorities");
+    });
   });
 }
 
@@ -757,31 +1006,27 @@ function renderProjectDetail() {
   const safeRepoUrl = safeGitHubUrl(proj.url);
 
   const pf = state.projectFilter;
+  const qProj = pf.search.trim().toLowerCase();
   const filteredFindings = proj._findings
     .filter((f) => pf.tab === "all" || f.category === pf.tab)
+    .filter((f) => pf.domain === "all" || f._domain === pf.domain)
     .filter((f) => pf.severity === "all" || f.severity === pf.severity)
     .filter((f) => {
       if (pf.status === "all") return true;
       if (pf.status === "active") return isActiveStatus(f._status);
       return f._status === pf.status;
     })
-    .filter((f) => {
-      if (!pf.search.trim()) return true;
-      const q = pf.search.trim().toLowerCase();
-      return (
-        f.title.toLowerCase().includes(q) ||
-        f.summary.toLowerCase().includes(q) ||
-        f.id.toLowerCase().includes(q) ||
-        (f.files || []).some((x) => x.toLowerCase().includes(q)) ||
-        (f.tags || []).some((x) => x.toLowerCase().includes(q))
-      );
-    })
+    .filter((f) => matchesSearch(f, qProj, vm))
     .sort(
       (a, b) =>
         (CATEGORY_ORDER[a.category] ?? 9) - (CATEGORY_ORDER[b.category] ?? 9) ||
         (SEVERITY_ORDER[a.severity] ?? 9) - (SEVERITY_ORDER[b.severity] ?? 9) ||
         a.id.localeCompare(b.id)
     );
+
+  const projDomainOpts = vm.portfolio.domains
+    .map((d) => `<option value="${escapeHtml(d.id)}" ${pf.domain === d.id ? "selected" : ""}>${escapeHtml(d.label)}</option>`)
+    .join("");
 
   const tabCounts = {
     all: proj._findings.length,
@@ -877,16 +1122,25 @@ function renderProjectDetail() {
     </section>
 
     <section class="sheet">
-      <div class="tabs" role="tablist">
-        <button type="button" class="tab-btn ${pf.tab === "all" ? "active" : ""}" data-tab="all">Alle <span class="tab-count">${tabCounts.all}</span></button>
-        <button type="button" class="tab-btn ${pf.tab === "security" ? "active" : ""}" data-tab="security">Sicherheitslücken <span class="tab-count">${tabCounts.security}</span></button>
-        <button type="button" class="tab-btn ${pf.tab === "risk" ? "active" : ""}" data-tab="risk">Risiken <span class="tab-count">${tabCounts.risk}</span></button>
-        <button type="button" class="tab-btn ${pf.tab === "todo" ? "active" : ""}" data-tab="todo">To-dos <span class="tab-count">${tabCounts.todo}</span></button>
-        <button type="button" class="tab-btn ${pf.tab === "recommendation" ? "active" : ""}" data-tab="recommendation">Empfehlungen <span class="tab-count">${tabCounts.recommendation}</span></button>
+      <div class="view-mode-bar">
+        <div class="tabs" role="tablist" style="border-bottom:none;padding:0">
+          <button type="button" class="tab-btn ${pf.tab === "all" ? "active" : ""}" data-tab="all">Alle <span class="tab-count">${tabCounts.all}</span></button>
+          <button type="button" class="tab-btn ${pf.tab === "security" ? "active" : ""}" data-tab="security">Sicherheitslücken <span class="tab-count">${tabCounts.security}</span></button>
+          <button type="button" class="tab-btn ${pf.tab === "risk" ? "active" : ""}" data-tab="risk">Risiken <span class="tab-count">${tabCounts.risk}</span></button>
+          <button type="button" class="tab-btn ${pf.tab === "todo" ? "active" : ""}" data-tab="todo">To-dos <span class="tab-count">${tabCounts.todo}</span></button>
+          <button type="button" class="tab-btn ${pf.tab === "recommendation" ? "active" : ""}" data-tab="recommendation">Empfehlungen <span class="tab-count">${tabCounts.recommendation}</span></button>
+        </div>
+        <div class="view-mode-actions">
+          ${renderDensityToggle(pf.density, "proj")}
+        </div>
       </div>
 
       <div class="filter-bar">
-        <input id="proj-search" type="search" placeholder="Suche in Befunden, Dateien, Tags…" value="${escapeHtml(pf.search)}" />
+        <input id="proj-search" type="search" placeholder="Suche in Befunden, Dateien, Kategorien, Tags…" value="${escapeHtml(pf.search)}" />
+        <select id="proj-domain-filter" aria-label="Themen-Kategorie filtern">
+          <option value="all" ${pf.domain === "all" ? "selected" : ""}>Alle Themen-Kategorien</option>
+          ${projDomainOpts}
+        </select>
         <select id="proj-sev-filter" aria-label="Schweregrad filtern">
           <option value="all" ${pf.severity === "all" ? "selected" : ""}>Alle Schweregrade</option>
           <option value="critical" ${pf.severity === "critical" ? "selected" : ""}>Kritisch</option>
@@ -903,7 +1157,7 @@ function renderProjectDetail() {
       </div>
 
       <div class="finding-list" id="proj-findings-list">
-        ${filteredFindings.map((f) => renderFindingCard(f, proj, false)).join("") || `<div class="empty-state">Keine Befunde für diesen Filter.</div>`}
+        ${filteredFindings.map((f) => renderFindingItem(f, proj, false, pf.density)).join("") || `<div class="empty-state">Keine Befunde für diesen Filter.</div>`}
       </div>
     </section>
   `;
@@ -917,6 +1171,16 @@ function renderProjectDetail() {
       state.projectFilter.tab = btn.dataset.tab;
       renderProjectDetail();
     });
+  });
+  main.querySelectorAll("[data-proj-density]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.projectFilter.density = btn.dataset.projDensity;
+      renderProjectDetail();
+    });
+  });
+  document.getElementById("proj-domain-filter")?.addEventListener("change", (e) => {
+    state.projectFilter.domain = e.target.value;
+    renderProjectDetail();
   });
   document.getElementById("proj-sev-filter")?.addEventListener("change", (e) => {
     state.projectFilter.severity = e.target.value;
@@ -940,6 +1204,7 @@ function renderFindingsView() {
   const vm = state.vm;
   const gf = state.globalFilter;
   const main = document.getElementById("main-content");
+  const qGlobal = gf.search.trim().toLowerCase();
 
   const filtered = vm.findings
     .filter((f) => {
@@ -947,6 +1212,8 @@ function renderFindingsView() {
       return vm.projectMap.get(f.projectId)?.group === gf.group;
     })
     .filter((f) => gf.project === "all" || f.projectId === gf.project)
+    .filter((f) => gf.domain === "all" || f._domain === gf.domain)
+    .filter((f) => gf.packageId === "all" || f._packageId === gf.packageId)
     .filter((f) => gf.category === "all" || f.category === gf.category)
     .filter((f) => gf.severity === "all" || f.severity === gf.severity)
     .filter((f) => gf.effort === "all" || f.effort === gf.effort)
@@ -956,19 +1223,7 @@ function renderFindingsView() {
       if (gf.status === "active") return isActiveStatus(f._status);
       return f._status === gf.status;
     })
-    .filter((f) => {
-      if (!gf.search.trim()) return true;
-      const q = gf.search.trim().toLowerCase();
-      const pName = vm.projectMap.get(f.projectId)?.name || "";
-      return (
-        f.title.toLowerCase().includes(q) ||
-        f.summary.toLowerCase().includes(q) ||
-        f.id.toLowerCase().includes(q) ||
-        pName.toLowerCase().includes(q) ||
-        (f.files || []).some((x) => x.toLowerCase().includes(q)) ||
-        (f.tags || []).some((x) => x.toLowerCase().includes(q))
-      );
-    })
+    .filter((f) => matchesSearch(f, qGlobal, vm))
     .sort(
       (a, b) =>
         (SEVERITY_ORDER[a.severity] ?? 9) - (SEVERITY_ORDER[b.severity] ?? 9) ||
@@ -984,29 +1239,116 @@ function renderFindingsView() {
     .sort((a, b) => a.name.localeCompare(b.name))
     .map((p) => `<option value="${escapeHtml(p.id)}" ${gf.project === p.id ? "selected" : ""}>${escapeHtml(p.name)}</option>`)
     .join("");
+  const domainOpts = vm.portfolio.domains
+    .map((d) => `<option value="${escapeHtml(d.id)}" ${gf.domain === d.id ? "selected" : ""}>${escapeHtml(d.label)}</option>`)
+    .join("");
+  const pkgOpts = vm.portfolio.workPackages
+    .map((wp) => `<option value="${escapeHtml(wp.id)}" ${gf.packageId === wp.id ? "selected" : ""}>${escapeHtml(wp.shortLabel)}</option>`)
+    .join("");
+
+  let contentHtml = "";
+  if (filtered.length === 0) {
+    contentHtml = `<section class="sheet"><div class="empty-state">Keine Befunde entsprechen der aktuellen Filterauswahl.</div></section>`;
+  } else if (gf.groupBy === "flat") {
+    contentHtml = `<section class="sheet"><div class="finding-list">${filtered.map((f) => renderFindingItem(f, vm.projectMap.get(f.projectId), true, gf.density)).join("")}</div></section>`;
+  } else {
+    const groupedMap = new Map();
+    for (const f of filtered) {
+      const key = gf.groupBy === "package" ? f._packageId : gf.groupBy === "domain" ? f._domain : f.projectId;
+      if (!groupedMap.has(key)) groupedMap.set(key, []);
+      groupedMap.get(key).push(f);
+    }
+    const keys = [...groupedMap.keys()].sort((a, b) => {
+      if (gf.groupBy === "package") {
+        return (vm.workPackageMap.get(a)?.order ?? 99) - (vm.workPackageMap.get(b)?.order ?? 99);
+      }
+      if (gf.groupBy === "domain") {
+        return (vm.domainMap.get(a)?.order ?? 99) - (vm.domainMap.get(b)?.order ?? 99);
+      }
+      const nA = vm.projectMap.get(a)?.name || a;
+      const nB = vm.projectMap.get(b)?.name || b;
+      return nA.localeCompare(nB);
+    });
+
+    contentHtml = `<div class="accordion-stack">${keys.map((key, idx) => {
+      const items = groupedMap.get(key);
+      const critCnt = items.filter((x) => isActiveStatus(x._status) && x.severity === "critical").length;
+      const highCnt = items.filter((x) => isActiveStatus(x._status) && x.severity === "high").length;
+      let title = key;
+      let prefixBadge = "";
+      let prioCls = "";
+      if (gf.groupBy === "package") {
+        const wp = vm.workPackageMap.get(key);
+        if (wp) { title = wp.label; prefixBadge = priorityBadge(wp.priority); prioCls = `prio-${wp.priority}`; }
+      } else if (gf.groupBy === "domain") {
+        const dom = vm.domainMap.get(key);
+        if (dom) title = dom.label;
+      } else {
+        const pr = vm.projectMap.get(key);
+        if (pr) title = pr.name;
+      }
+      const isOpen = idx === 0 || keys.length <= 2 || Boolean(qGlobal);
+      return `
+        <details class="pkg-accordion ${prioCls}" ${isOpen ? "open" : ""}>
+          <summary>
+            <div class="pkg-summary-main">
+              ${prefixBadge}
+              <span class="pkg-summary-title">${escapeHtml(title)}</span>
+            </div>
+            <div class="pkg-summary-meta">
+              ${critCnt > 0 ? `<span class="badge badge-critical">${critCnt} krit.</span>` : ""}
+              ${highCnt > 0 ? `<span class="badge badge-high">${highCnt} hoch</span>` : ""}
+              <span class="badge badge-neutral">${items.length} Befunde</span>
+            </div>
+          </summary>
+          <div class="finding-list">
+            ${items.map((f) => renderFindingItem(f, vm.projectMap.get(f.projectId), gf.groupBy !== "project", gf.density)).join("")}
+          </div>
+        </details>
+      `;
+    }).join("")}</div>`;
+  }
 
   main.innerHTML = `
     <div class="page-header">
       <div>
         <h1>Alle Befunde (${filtered.length})</h1>
-        <p class="page-subtitle">Projektübergreifende Arbeitsliste für Sicherheitslücken, Risiken, To-dos und empfohlene Änderungen.</p>
+        <p class="page-subtitle">Projektübergreifende Arbeitsliste — filterbar nach Themen-Kategorie, Teilpaket, Projekt und Schweregrad.</p>
       </div>
-      <button id="btn-reset-global-filters" type="button" class="btn btn-ghost btn-sm">Filter zurücksetzen</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        ${gf.groupBy !== "flat" ? `<button type="button" class="btn btn-ghost btn-sm" data-toggle-all aria-expanded="false"><span class="label-expand">Alle aufklappen</span><span class="label-collapse">Alle zuklappen</span></button>` : ""}
+        ${renderDensityToggle(gf.density, "gf")}
+        <button id="btn-reset-global-filters" type="button" class="btn btn-ghost btn-sm">Filter zurücksetzen</button>
+      </div>
     </div>
 
     <section class="sheet">
       <div class="filter-bar">
-        <input id="gf-search" type="search" placeholder="Suche nach Projekt, Titel, Datei, Tag, ID…" value="${escapeHtml(gf.search)}" />
+        <input id="gf-search" type="search" placeholder="Suche nach Projekt, Titel, Datei, Kategorie, Tag, ID…" value="${escapeHtml(gf.search)}" />
+        <select id="gf-groupBy" aria-label="Gruppierung">
+          <option value="flat" ${gf.groupBy === "flat" ? "selected" : ""}>Flache Liste</option>
+          <option value="package" ${gf.groupBy === "package" ? "selected" : ""}>Nach Teilpaket</option>
+          <option value="domain" ${gf.groupBy === "domain" ? "selected" : ""}>Nach Themen-Kategorie</option>
+          <option value="project" ${gf.groupBy === "project" ? "selected" : ""}>Nach Projekt</option>
+        </select>
+        <select id="gf-packageId" aria-label="Teilpaket">
+          <option value="all">Alle Teilpakete</option>
+          ${pkgOpts}
+        </select>
+        <select id="gf-domain" aria-label="Themen-Kategorie">
+          <option value="all">Alle Themen-Kategorien</option>
+          ${domainOpts}
+        </select>
         <select id="gf-group" aria-label="Gruppe">
-          <option value="all">Alle Gruppen</option>
+          <option value="all">Alle Projektgruppen</option>
           ${groupOpts}
         </select>
         <select id="gf-project" aria-label="Projekt">
           <option value="all">Alle Projekte</option>
           ${projOpts}
         </select>
-        <select id="gf-category" aria-label="Kategorie">
-          <option value="all" ${gf.category === "all" ? "selected" : ""}>Alle Kategorien</option>
+        <select id="gf-category" aria-label="Befundart">
+          <option value="all" ${gf.category === "all" ? "selected" : ""}>Alle Befundarten</option>
           ${Object.entries(CAT_PLURALS).map(([k, v]) => `<option value="${k}" ${gf.category === k ? "selected" : ""}>${v}</option>`).join("")}
         </select>
         <select id="gf-severity" aria-label="Schweregrad">
@@ -1031,17 +1373,22 @@ function renderFindingsView() {
           <option value="auto-scan" ${gf.source === "auto-scan" ? "selected" : ""}>Auto-Scan</option>
         </select>
       </div>
-      <div class="finding-list">
-        ${filtered.map((f) => renderFindingCard(f, vm.projectMap.get(f.projectId), true)).join("") || `<div class="empty-state">Keine Befunde entsprechen der aktuellen Filterauswahl.</div>`}
-      </div>
     </section>
+
+    ${contentHtml}
   `;
 
   document.getElementById("btn-reset-global-filters")?.addEventListener("click", () => {
-    state.globalFilter = { group: "all", project: "all", category: "all", severity: "all", effort: "all", status: "active", source: "all", search: "" };
+    state.globalFilter = { group: "all", project: "all", domain: "all", packageId: "all", category: "all", severity: "all", effort: "all", status: "active", source: "all", groupBy: "flat", density: state.globalFilter.density, search: "" };
     renderFindingsView();
   });
-  ["group", "project", "category", "severity", "effort", "status", "source"].forEach((k) => {
+  main.querySelectorAll("[data-gf-density]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.globalFilter.density = btn.dataset.gfDensity;
+      renderFindingsView();
+    });
+  });
+  ["groupBy", "packageId", "domain", "group", "project", "category", "severity", "effort", "status", "source"].forEach((k) => {
     document.getElementById(`gf-${k}`)?.addEventListener("change", (e) => {
       state.globalFilter[k] = e.target.value;
       renderFindingsView();
@@ -1054,55 +1401,279 @@ function renderFindingsView() {
     if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
   });
 
+  bindAccordionToggleAll(main);
   bindFindingInteractions(main);
 }
 
 function renderPrioritiesView() {
   const vm = state.vm;
   const p = vm.portfolio;
+  const pf = state.prioritiesFilter;
   const main = document.getElementById("main-content");
+  const q = pf.search.trim().toLowerCase();
+  const hasNarrowFilter = Boolean(q) || pf.packageId !== "all" || pf.domain !== "all" || pf.project !== "all" || pf.severity !== "all" || pf.category !== "all" || pf.status !== "active";
+
+  const baseMatches = (f) => {
+    if (pf.packageId !== "all" && f._packageId !== pf.packageId) return false;
+    if (pf.domain !== "all" && f._domain !== pf.domain) return false;
+    if (pf.project !== "all" && f.projectId !== pf.project) return false;
+    if (pf.severity !== "all" && f.severity !== pf.severity) return false;
+    if (pf.category !== "all" && f.category !== pf.category) return false;
+    if (pf.status === "active" && !isActiveStatus(f._status)) return false;
+    if (pf.status !== "all" && pf.status !== "active" && f._status !== pf.status) return false;
+    return matchesSearch(f, q, vm);
+  };
+
+  const roadmapHtml = p.workPackages
+    .map((wp) => {
+      const selected = pf.mode === "packages" && pf.packageId === wp.id;
+      const doneCls = wp.active === 0 ? "is-done" : "";
+      return `
+        <button type="button" class="pkg-mini-card prio-${escapeHtml(wp.priority)} ${selected ? "is-selected" : ""} ${doneCls}" data-select-pkg="${escapeHtml(wp.id)}">
+          <div class="pkg-mini-top">
+            <span style="display:inline-flex;align-items:center;gap:6px">
+              ${priorityBadge(wp.priority)}
+              <span class="mono micro muted">${escapeHtml(wp.id)}</span>
+            </span>
+            <span class="micro muted">${escapeHtml(wp.urgency)}</span>
+          </div>
+          <div class="pkg-mini-title">${escapeHtml(wp.label.replace(/^Paket \d+:\s*/, ""))}</div>
+          <div class="pkg-progress-bar" aria-label="${wp.progressPct}% erledigt"><span style="width:${wp.progressPct}%"></span></div>
+          <div class="pkg-mini-stats tabular">
+            <span>${wp.critical > 0 ? `<strong class="tone-critical">${wp.critical} krit.</strong> · ` : ""}${wp.high > 0 ? `${wp.high} hoch · ` : ""}${wp.active} offen</span>
+            <span class="mono">${wp.resolved}/${wp.total}</span>
+          </div>
+        </button>
+      `;
+    })
+    .join("");
+
+  const domainPillsHtml = [
+    `<button type="button" class="domain-pill ${pf.domain === "all" ? "active" : ""}" data-select-domain="all">Alle Kategorien <span class="pill-count">${p.active}</span></button>`,
+    ...p.domains.map(
+      (d) => `<button type="button" class="domain-pill ${pf.domain === d.id ? "active" : ""}" data-select-domain="${escapeHtml(d.id)}">${escapeHtml(d.shortLabel)} <span class="pill-count">${d.active}</span></button>`
+    ),
+  ].join("");
+
+  const projOpts = [...vm.projects]
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((pr) => `<option value="${escapeHtml(pr.id)}" ${pf.project === pr.id ? "selected" : ""}>${escapeHtml(pr.name)}</option>`)
+    .join("");
+
+  let bodyHtml = "";
+  let totalVisible = 0;
+
+  if (pf.mode === "packages") {
+    const sections = [];
+    let firstOpened = false;
+    for (const wp of p.workPackages) {
+      const items = wp.findings.filter(baseMatches);
+      if (items.length === 0) continue;
+      totalVisible += items.length;
+      const shouldOpen = hasNarrowFilter || !firstOpened;
+      if (shouldOpen) firstOpened = true;
+      const critCnt = items.filter((x) => isActiveStatus(x._status) && x.severity === "critical").length;
+      const highCnt = items.filter((x) => isActiveStatus(x._status) && x.severity === "high").length;
+      const projChips = [...new Set(items.map((x) => x.projectId))]
+        .sort((a, b) => (vm.projectMap.get(a)?.name || a).localeCompare(vm.projectMap.get(b)?.name || b))
+        .map((pid) => {
+          const pr = vm.projectMap.get(pid);
+          return `<button type="button" class="badge badge-neutral" style="cursor:pointer" data-proj-jump="${escapeHtml(pid)}">${escapeHtml(pr ? pr.name : pid)}</button>`;
+        })
+        .join("");
+
+      sections.push(`
+        <details class="pkg-accordion prio-${escapeHtml(wp.priority)}" ${shouldOpen ? "open" : ""}>
+          <summary>
+            <div class="pkg-summary-main">
+              ${priorityBadge(wp.priority)}
+              <span class="mono micro muted">${escapeHtml(wp.id)}</span>
+              <span class="pkg-summary-title">${escapeHtml(wp.label)}</span>
+              <span class="badge badge-neutral">${escapeHtml(wp.urgency)}</span>
+            </div>
+            <div class="pkg-summary-meta">
+              ${critCnt > 0 ? `<span class="badge badge-critical">${critCnt} krit.</span>` : ""}
+              ${highCnt > 0 ? `<span class="badge badge-high">${highCnt} hoch</span>` : ""}
+              <span class="badge badge-neutral">${items.length} Treffer</span>
+              <span class="pkg-summary-progress">
+                <span class="pkg-progress-bar"><span style="width:${wp.progressPct}%"></span></span>
+                <span class="mono micro muted tabular">${wp.resolved}/${wp.total}</span>
+              </span>
+            </div>
+          </summary>
+          <div class="pkg-accordion-goal">
+            <span><strong>Ziel:</strong> ${escapeHtml(wp.goal)}</span>
+            <div class="pkg-project-chips">${projChips}</div>
+          </div>
+          <div class="finding-list">
+            ${items.map((f) => renderFindingItem(f, vm.projectMap.get(f.projectId), true, pf.density)).join("")}
+          </div>
+        </details>
+      `);
+    }
+    bodyHtml = sections.length
+      ? `<div class="accordion-stack">${sections.join("")}</div>`
+      : `<section class="sheet"><div class="empty-state">Keine Befunde entsprechen der aktuellen Filterauswahl.</div></section>`;
+  } else if (pf.mode === "domains") {
+    const sortedDomains = [...p.domains].sort((a, b) => b.criticalHigh - a.criticalHigh || b.active - a.active || a.order - b.order);
+    const sections = [];
+    let firstOpened = false;
+    for (const dom of sortedDomains) {
+      const items = dom.findings.filter(baseMatches);
+      if (items.length === 0) continue;
+      totalVisible += items.length;
+      const shouldOpen = hasNarrowFilter || !firstOpened;
+      if (shouldOpen) firstOpened = true;
+      const critCnt = items.filter((x) => isActiveStatus(x._status) && x.severity === "critical").length;
+      const highCnt = items.filter((x) => isActiveStatus(x._status) && x.severity === "high").length;
+      const projChips = [...new Set(items.map((x) => x.projectId))]
+        .sort((a, b) => (vm.projectMap.get(a)?.name || a).localeCompare(vm.projectMap.get(b)?.name || b))
+        .map((pid) => {
+          const pr = vm.projectMap.get(pid);
+          return `<button type="button" class="badge badge-neutral" style="cursor:pointer" data-proj-jump="${escapeHtml(pid)}">${escapeHtml(pr ? pr.name : pid)}</button>`;
+        })
+        .join("");
+
+      sections.push(`
+        <details class="pkg-accordion ${critCnt > 0 ? "prio-P0" : highCnt > 0 ? "prio-P1" : "prio-P2"}" ${shouldOpen ? "open" : ""}>
+          <summary>
+            <div class="pkg-summary-main">
+              <span class="pkg-summary-title">${escapeHtml(dom.label)}</span>
+            </div>
+            <div class="pkg-summary-meta">
+              ${critCnt > 0 ? `<span class="badge badge-critical">${critCnt} krit.</span>` : ""}
+              ${highCnt > 0 ? `<span class="badge badge-high">${highCnt} hoch</span>` : ""}
+              <span class="badge badge-neutral">${items.length} Treffer</span>
+            </div>
+          </summary>
+          <div class="pkg-accordion-goal">
+            <span>${escapeHtml(dom.description)}</span>
+            <div class="pkg-project-chips">${projChips}</div>
+          </div>
+          <div class="finding-list">
+            ${items.map((f) => renderFindingItem(f, vm.projectMap.get(f.projectId), true, pf.density)).join("")}
+          </div>
+        </details>
+      `);
+    }
+    bodyHtml = sections.length
+      ? `<div class="accordion-stack">${sections.join("")}</div>`
+      : `<section class="sheet"><div class="empty-state">Keine Befunde entsprechen der aktuellen Filterauswahl.</div></section>`;
+  } else {
+    const items = p.quickWins.filter(baseMatches);
+    totalVisible = items.length;
+    bodyHtml = `
+      <section class="sheet">
+        <div class="sheet-head">
+          <h2>Quick Wins — kleiner Aufwand (S), hoher Impact</h2>
+          <span class="badge badge-ok">${items.length} Hebel</span>
+        </div>
+        <div class="finding-list">
+          ${items.map((f) => renderFindingItem(f, vm.projectMap.get(f.projectId), true, pf.density)).join("") || `<div class="empty-state">Keine passenden Quick Wins gefunden.</div>`}
+        </div>
+      </section>
+    `;
+  }
 
   main.innerHTML = `
     <div class="page-header">
       <div>
-        <h1>Sofort-Maßnahmen &amp; Quick Wins</h1>
-        <p class="page-subtitle">Priorisierte Reihenfolge nach Risiko, Schweregrad und Aufwand über alle ${p.projectCount} Projekte.</p>
+        <h1>Maßnahmenplan (${totalVisible})</h1>
+        <p class="page-subtitle">Kritische &amp; offene Befunde aufgeteilt in ${p.workPackages.length} priorisierte Teilpakete (P0 → P3) und ${p.domains.length} Themen-Kategorien. Neue Auto-Scan-Befunde werden automatisch einsortiert.</p>
       </div>
+      <button id="btn-reset-prio-filters" type="button" class="btn btn-ghost btn-sm">Filter zurücksetzen</button>
     </div>
 
-    <section class="grid-4">
-      ${p.crossCuttingThemes
-        .map((t) => `
-          <div class="sheet sheet-pad">
-            <div class="kpi-label">${escapeHtml(t.label)}</div>
-            <div class="kpi-value ${t.severity === "critical" ? "tone-critical" : t.severity === "high" ? "tone-risk" : "tone-watch"}" style="margin:6px 0">${t.total ? `${t.count}/${t.total}` : t.count}</div>
-            <p class="small secondary">${escapeHtml(t.summary)}</p>
-          </div>
-        `)
-        .join("")}
+    <section class="pkg-roadmap-grid" aria-label="Teilpakete-Überblick">
+      ${roadmapHtml}
     </section>
 
+    <div class="domain-pills" role="group" aria-label="Themen-Kategorien">
+      ${domainPillsHtml}
+    </div>
+
     <section class="sheet">
-      <div class="sheet-head">
-        <h2>P0 — Kritische &amp; hohe Sicherheits-/Risikobefunde</h2>
-        <span class="badge badge-critical">${p.topPriorities.length} priorisiert</span>
+      <div class="view-mode-bar">
+        <div class="tabs" role="tablist" style="border-bottom:none;padding:0">
+          <button type="button" class="tab-btn ${pf.mode === "packages" ? "active" : ""}" data-prio-mode="packages">Teilpakete (Dringlichkeit) <span class="tab-count">${p.workPackages.length}</span></button>
+          <button type="button" class="tab-btn ${pf.mode === "domains" ? "active" : ""}" data-prio-mode="domains">Themen-Kategorien <span class="tab-count">${p.domains.length}</span></button>
+          <button type="button" class="tab-btn ${pf.mode === "quickwins" ? "active" : ""}" data-prio-mode="quickwins">Quick Wins (S) <span class="tab-count">${p.quickWins.length}</span></button>
+        </div>
+        <div class="view-mode-actions">
+          ${pf.mode !== "quickwins" ? `<button type="button" class="btn btn-ghost btn-sm" data-toggle-all aria-expanded="false"><span class="label-expand">Alle aufklappen</span><span class="label-collapse">Alle zuklappen</span></button>` : ""}
+          ${renderDensityToggle(pf.density, "prio")}
+        </div>
       </div>
-      <div class="finding-list">
-        ${p.topPriorities.map((f) => renderFindingCard(f, vm.projectMap.get(f.projectId), true)).join("") || `<div class="empty-state">Alle kritischen/hohen Sicherheits- und Risikobefunde sind erledigt.</div>`}
+      <div class="filter-bar">
+        <input id="pf-search" type="search" placeholder="Suche in Maßnahmen, Projekten, Dateien, Tags, IDs…" value="${escapeHtml(pf.search)}" />
+        <select id="pf-project" aria-label="Projekt">
+          <option value="all">Alle Projekte</option>
+          ${projOpts}
+        </select>
+        <select id="pf-severity" aria-label="Schweregrad">
+          <option value="all" ${pf.severity === "all" ? "selected" : ""}>Alle Schweregrade</option>
+          ${Object.entries(SEV_LABELS).map(([k, v]) => `<option value="${k}" ${pf.severity === k ? "selected" : ""}>${v}</option>`).join("")}
+        </select>
+        <select id="pf-category" aria-label="Befundart">
+          <option value="all" ${pf.category === "all" ? "selected" : ""}>Alle Befundarten</option>
+          ${Object.entries(CAT_PLURALS).map(([k, v]) => `<option value="${k}" ${pf.category === k ? "selected" : ""}>${v}</option>`).join("")}
+        </select>
+        <select id="pf-status" aria-label="Status">
+          <option value="active" ${pf.status === "active" ? "selected" : ""}>Aktiv (offen / in Arbeit)</option>
+          <option value="all" ${pf.status === "all" ? "selected" : ""}>Alle Status</option>
+          <option value="resolved" ${pf.status === "resolved" ? "selected" : ""}>Behoben</option>
+          <option value="accepted" ${pf.status === "accepted" ? "selected" : ""}>Akzeptiert</option>
+        </select>
       </div>
     </section>
 
-    <section class="sheet">
-      <div class="sheet-head">
-        <h2>Quick Wins — kleiner Aufwand (S), hoher Impact</h2>
-        <span class="badge badge-ok">${p.quickWins.length} Hebel</span>
-      </div>
-      <div class="finding-list">
-        ${p.quickWins.map((f) => renderFindingCard(f, vm.projectMap.get(f.projectId), true)).join("") || `<div class="empty-state">Keine offenen Quick Wins vorhanden.</div>`}
-      </div>
-    </section>
+    ${bodyHtml}
   `;
 
+  main.querySelectorAll("[data-select-pkg]").forEach((card) => {
+    card.addEventListener("click", () => {
+      const pid = card.dataset.selectPkg;
+      state.prioritiesFilter.mode = "packages";
+      state.prioritiesFilter.packageId = state.prioritiesFilter.packageId === pid ? "all" : pid;
+      renderPrioritiesView();
+    });
+  });
+  main.querySelectorAll("[data-select-domain]").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      state.prioritiesFilter.domain = pill.dataset.selectDomain;
+      renderPrioritiesView();
+    });
+  });
+  main.querySelectorAll("[data-prio-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.prioritiesFilter.mode = btn.dataset.prioMode;
+      renderPrioritiesView();
+    });
+  });
+  main.querySelectorAll("[data-prio-density]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.prioritiesFilter.density = btn.dataset.prioDensity;
+      renderPrioritiesView();
+    });
+  });
+  document.getElementById("btn-reset-prio-filters")?.addEventListener("click", () => {
+    state.prioritiesFilter = { mode: state.prioritiesFilter.mode, packageId: "all", domain: "all", project: "all", severity: "all", category: "all", status: "active", density: state.prioritiesFilter.density, search: "" };
+    renderPrioritiesView();
+  });
+  ["project", "severity", "category", "status"].forEach((k) => {
+    document.getElementById(`pf-${k}`)?.addEventListener("change", (e) => {
+      state.prioritiesFilter[k] = e.target.value;
+      renderPrioritiesView();
+    });
+  });
+  document.getElementById("pf-search")?.addEventListener("input", (e) => {
+    state.prioritiesFilter.search = e.target.value;
+    renderPrioritiesView();
+    const el = document.getElementById("pf-search");
+    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  });
+
+  bindAccordionToggleAll(main);
   bindFindingInteractions(main);
 }
 
@@ -1362,10 +1933,24 @@ function generateMarkdownReport() {
       `| ${proj.name} | ${proj.scores.healthScore} (${proj.scores.grade}) | ${proj.counts.byCategory.security} | ${proj.counts.byCategory.risk} | ${proj.counts.byCategory.todo} | ${proj.github?.latestCiConclusion || "none"} |`
     );
   }
+  lines.push(``, `## Teilpakete (nach Dringlichkeit)`, ``);
+  lines.push(`| Paket | Priorität | Dringlichkeit | Aktiv | Krit./Hoch | Fortschritt |`);
+  lines.push(`| :--- | :---: | :--- | :---: | :---: | :---: |`);
+  for (const wp of p.workPackages) {
+    lines.push(
+      `| ${wp.id}: ${wp.label} | ${wp.priority} | ${wp.urgency} | ${wp.active} | ${wp.critical}/${wp.high} | ${wp.resolved}/${wp.total} (${wp.progressPct}%) |`
+    );
+  }
+  lines.push(``, `## Themen-Kategorien`, ``);
+  lines.push(`| Kategorie | Aktiv | Kritisch | Hoch | Erledigt |`);
+  lines.push(`| :--- | :---: | :---: | :---: | :---: |`);
+  for (const d of p.domains) {
+    lines.push(`| ${d.label} | ${d.active} | ${d.critical} | ${d.high} | ${d.resolved} |`);
+  }
   lines.push(``, `## Top-Prioritäten`, ``);
-  for (const f of p.topPriorities) {
+  for (const f of p.topPriorities.slice(0, 20)) {
     const projName = vm.projectMap.get(f.projectId)?.name || f.projectId;
-    lines.push(`- **[${f.severity.toUpperCase()}] ${projName} (${f.id}) — ${f.title}**  \n  Fix: ${f.remediation}`);
+    lines.push(`- **[${f.severity.toUpperCase()} · ${f._packageId}] ${projName} (${f.id}) — ${f.title}**  \n  Fix: ${f.remediation}`);
   }
   return lines.join("\n") + "\n";
 }

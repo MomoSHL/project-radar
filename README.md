@@ -11,9 +11,10 @@ Statische, rein clientseitige **GitHub Pages Web-App** zur zentralen Übersicht 
 
 ## Features
 
-- **Gesamtübersicht:** Portfolio Health Score, Security-/Stabilitäts-/Hygiene-Scores, CI- & Dependabot-Abdeckung, interaktive Projekt-Matrix (sortierbar), Gruppen-Auswertung, Top-Prioritäten & Quick Wins.
-- **Einzelansicht pro Projekt:** Detaillierte Scores, Stärken, Git-/Submodule-/CI-Status, Kategorie-Tabs (*Sicherheitslücken*, *Risiken*, *To-dos*, *Empfohlene Änderungen*), Dateiverweise auf GitHub, interaktiver Status (`Offen` / `In Arbeit` / `Behoben` / `Akzeptiert`) mit Live-Neuberechnung der Scores sowie lokale Notizen.
-- **Alle Befunde & Sofort-Maßnahmen:** Projektübergreifende Filter-/Suchansicht, P0- & Quick-Win-Lanes sowie Ein-Klick-Export als Markdown-Report oder Status-Overrides-JSON.
+- **Gesamtübersicht:** Portfolio Health Score, Security-/Stabilitäts-/Hygiene-Scores, CI- & Dependabot-Abdeckung, interaktive Projekt-Matrix (sortierbar), Teilpaket-Roadmap (`P0`–`P3`), Themen-Kategorien, Gruppen-Auswertung, Top-Prioritäten & Quick Wins.
+- **Maßnahmenplan (Teilpakete & Kategorien):** Einklappbare, nach Dringlichkeit sortierte Teilpakete (`WP-1`..`WP-6`) mit Fortschrittsbalken, umschaltbar auf 6 Themen-Kategorien oder Quick Wins, „Alle auf-/zuklappen“-Steuerung sowie kompakte und ausführliche Darstellung.
+- **Einzelansicht pro Projekt:** Detaillierte Scores, Stärken, Git-/Submodule-/CI-Status, Kategorie-Tabs (*Sicherheitslücken*, *Risiken*, *To-dos*, *Empfohlene Änderungen*), Themen-Kategorie-Filter, Dateiverweise auf GitHub, interaktiver Status (`Offen` / `In Arbeit` / `Behoben` / `Akzeptiert`) mit Live-Neuberechnung der Scores sowie lokale Notizen.
+- **Alle Befunde & To-dos:** Projektübergreifende Filter-/Suchansicht inkl. Themen-Kategorie, Teilpaket, Gruppierung und Kompaktansicht sowie Ein-Klick-Export als Markdown-Report oder Status-Overrides-JSON.
 - **Live-GitHub-Abgleich (optional):** Ergänzt auf Wunsch frische `pushed_at`-Zeitstempel, offene Issues/PRs, letzten Actions-Lauf und Dependabot-Status direkt aus der GitHub API (fehlende Berechtigungen für einzelne Repos werden fehlertolerant ignoriert).
 - **Lokaler JSON-Import & Demo-Modus:** Funktioniert auch vollständig offline per Drag-and-Drop einer lokalen `radar-data.json`.
 
